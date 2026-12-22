@@ -1,0 +1,20 @@
+{
+  "acme-github": {
+    "secret": "dev-only-acme-github",
+    "organization_id": "11111111-1111-4111-8111-111111111111",
+    "scope": "mcp:invoke",
+    "resources": ["http://mcp-github:8001/mcp"]
+  },
+  "acme-postgres": {
+    "secret": "dev-only-acme-postgres",
+    "organization_id": "11111111-1111-4111-8111-111111111111",
+    "scope": "mcp:invoke",
+    "resources": ["http://mcp-postgres:8002/mcp"]
+  },
+  "globex-github": {
+    "secret": "dev-only-globex-github",
+    "organization_id": "22222222-2222-4222-8222-222222222222",
+    "scope": "mcp:invoke",
+    "resources": ["http://mcp-github:8001/mcp"]
+  }
+}
