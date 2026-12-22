@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run mypy
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: mcp_hub_test
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s --health-retries 30
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      MCP_HUB_MIGRATION_DATABASE_URL: postgresql+asyncpg://mcp_hub_owner:mcp_hub_owner@localhost:5432/mcp_hub_test
+      MCP_HUB_TEST_DATABASE_URL: postgresql+asyncpg://mcp_hub_app:mcp_hub_app@localhost:5432/mcp_hub_test
+      MCP_HUB_TEST_OWNER_DATABASE_URL: postgresql+asyncpg://mcp_hub_owner:mcp_hub_owner@localhost:5432/mcp_hub_test
+      MCP_HUB_TEST_READER_DSN: postgresql://mcp_hub_reader:mcp_hub_reader@localhost:5432/mcp_hub_test
+      MCP_HUB_TEST_REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen
+      - name: Create roles and hand the database to the migration role
+        run: |
+          psql -d mcp_hub_test -v ON_ERROR_STOP=1 -f scripts/init-db.sql
+          psql -d mcp_hub_test -v ON_ERROR_STOP=1 \
+            -c "ALTER DATABASE mcp_hub_test OWNER TO mcp_hub_owner" \
+            -c "ALTER SCHEMA public OWNER TO mcp_hub_owner"
+      - run: uv run alembic upgrade head
+      - name: Migrations round-trip
+        run: uv run alembic downgrade base && uv run alembic upgrade head
+      - run: uv run pytest --cov=mcp_hub --cov-report=term-missing --cov-fail-under=80
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen
+      - run: uv run pip-audit
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --tag mcp-integration-hub:ci .
